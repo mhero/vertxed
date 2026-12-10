@@ -1,33 +1,34 @@
 package com.mac.rx.verticle;
 
+import com.mac.rx.config.AppSettings;
+import com.mac.rx.config.MongoConfig;
 import com.mac.rx.movie.MovieFixture;
 import com.mac.rx.movie.MovieRepository;
-import io.vertx.config.ConfigRetriever;
 import io.vertx.core.*;
 import io.vertx.core.http.HttpServer;
-import io.vertx.core.json.JsonObject;
 import io.vertx.ext.mongo.MongoClient;
 import io.vertx.ext.web.Router;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class RestVerticle extends AbstractVerticle {
 
-    private final Integer port;
-    private final JsonObject mongoConfig;
-    private final ConfigRetriever configRetriever;
+    private static final Logger log = LoggerFactory.getLogger(RestVerticle.class);
+
+    private final AppSettings settings;
     private MongoClient mongo;
     private MovieRepository movieRepository;
 
-    public RestVerticle(Integer port, JsonObject mongoConfig, ConfigRetriever configRetriever) {
-        this.port = port;
-        this.mongoConfig = mongoConfig;
-        this.configRetriever = configRetriever;
+    public RestVerticle(AppSettings settings) {
+        this.settings = settings;
     }
 
     @Override
     public void start(Promise<Void> promise) {
-        mongo = MongoClient.createShared(vertx, mongoConfig);
+        mongo = MongoClient.createShared(vertx,
+                new MongoConfig(settings.mongoConnectionString(), settings.mongoDb()).config());
         movieRepository = new MovieRepository(mongo);
-        System.out.println("MongoDB client initialized.");
+        log.info("MongoDB client initialized.");
 
         MovieFixture.createMovie(mongo, _ -> startWebApp(http -> completeStartup(http, promise)), promise);
     }
@@ -35,20 +36,22 @@ public class RestVerticle extends AbstractVerticle {
     private void startWebApp(Handler<AsyncResult<HttpServer>> next) {
         Router router = Router.router(vertx);
 
-        new JwtProvider(vertx, configRetriever).createJwtProvider().onSuccess(authProvider -> {
-            Routes routes = new Routes(router, authProvider, configRetriever);
+        try {
+            Routes routes = new Routes(router, new JwtProvider(vertx, settings).createJwtProvider(), settings);
 
             vertx.createHttpServer().requestHandler(routes.createRoutes(movieRepository))
-                    .listen(config().getInteger("http.port", this.port)).onComplete(next);
-        }).onFailure(err -> next.handle(Future.failedFuture(err)));
+                    .listen(config().getInteger("http.port", settings.httpPort())).onComplete(next);
+        } catch (RuntimeException e) {
+            next.handle(Future.failedFuture(e));
+        }
     }
 
     private void completeStartup(AsyncResult<HttpServer> http, Promise<Void> fut) {
         if (http.succeeded()) {
-            System.out.println("HTTP server started on port " + http.result().actualPort());
+            log.info("HTTP server started on port {}", http.result().actualPort());
             fut.complete();
         } else {
-            System.err.println("HTTP server failed: " + http.cause().getMessage());
+            log.error("HTTP server failed", http.cause());
             fut.fail(http.cause());
         }
     }
@@ -56,7 +59,7 @@ public class RestVerticle extends AbstractVerticle {
     @Override
     public void stop() {
         mongo.close();
-        System.out.println("Verticle stopped, MongoDB connection closed.");
+        log.info("Verticle stopped, MongoDB connection closed.");
     }
 
 }

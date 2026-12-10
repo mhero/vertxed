@@ -13,5 +13,5 @@ target/
 
 .idea/
 
-my-config.json
+.env
 keystore.jceks

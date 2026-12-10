@@ -1,7 +1,6 @@
 package com.mac.rx.verticle;
 
-import io.vertx.config.ConfigRetriever;
-import io.vertx.core.Future;
+import com.mac.rx.config.AppSettings;
 import io.vertx.core.Vertx;
 import io.vertx.ext.auth.KeyStoreOptions;
 import io.vertx.ext.auth.jwt.JWTAuth;
@@ -9,28 +8,20 @@ import io.vertx.ext.auth.jwt.JWTAuthOptions;
 
 public class JwtProvider {
 
-    private static final String KEYSTORE_TYPE = "keystore_type";
-    private static final String KEYSTORE_PATH = "keystore_path";
-    private static final String KEYSTORE_PASSWORD = "keystore_password";
-
     private final Vertx vertx;
-    private final ConfigRetriever configRetriever;
+    private final AppSettings settings;
 
-    public JwtProvider(Vertx vertx, ConfigRetriever configRetriever) {
+    public JwtProvider(Vertx vertx, AppSettings settings) {
         this.vertx = vertx;
-        this.configRetriever = configRetriever;
+        this.settings = settings;
     }
 
-    public Future<JWTAuth> createJwtProvider() {
-        return configRetriever.getConfig()
-                .map(config -> {
-                    KeyStoreOptions keyStoreOptions = new KeyStoreOptions()
-                            .setType(config.getString(KEYSTORE_TYPE))
-                            .setPath(config.getString(KEYSTORE_PATH))
-                            .setPassword(config.getString(KEYSTORE_PASSWORD));
+    public JWTAuth createJwtProvider() {
+        KeyStoreOptions keyStoreOptions = new KeyStoreOptions()
+                .setType(settings.keystoreType())
+                .setPath(settings.keystorePath())
+                .setPassword(settings.keystorePassword());
 
-                    JWTAuthOptions authConfig = new JWTAuthOptions().setKeyStore(keyStoreOptions);
-                    return JWTAuth.create(vertx, authConfig);
-                });
+        return JWTAuth.create(vertx, new JWTAuthOptions().setKeyStore(keyStoreOptions));
     }
 }

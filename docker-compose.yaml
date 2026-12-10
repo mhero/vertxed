@@ -27,6 +27,10 @@ services:
   app:
     build: .
     working_dir: /app
+    env_file:
+      - .env
+    environment:
+      - MONGO_CONNECTION_STRING=mongodb://pe-mongodb:27017
     volumes:
       - .:/app
       - ~/.m2:/root/.m2
@@ -34,6 +38,14 @@ services:
       - 8080
     ports:
       - 8080:8080
-    command: bash -c "mvn clean install && java -jar /app/target/rx-rest-1.0-SNAPSHOT-jar-with-dependencies.jar"
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        mvn clean install
+        JAR=target/rx-rest-1.0-SNAPSHOT-jar-with-dependencies.jar
+        java -cp $$JAR com.mac.rx.tools.Keys
+        exec java -jar $$JAR
     depends_on:
       - pe-mongodb

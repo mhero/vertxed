@@ -4,32 +4,22 @@ small REST api using [vertx](https://vertx.io) tool-kit
 
 ## Bootstrap (first time only)
 
-Copy and fill in your local config:
-
-```json
-{
-  "connectionString": "mongodb://localhost:27017",
-  "vertxPort": 8080,
-  "mongoDb": "vertxd",
-  "user_name": "<your-username>",
-  "user_password": "<your-hashed-password>",
-  "keystore_type": "jceks",
-  "keystore_path": "keystore.jceks",
-  "keystore_password": "<your-keystore-password>"
-}
-```
-
-Save it as `my-config.json`, then generate the password hash and paste the output into `user_password`:
+Everything runs in Docker and is configured through `.env`. Copy the template and edit it:
 
 ```
-mvn compile exec:java -Dexec.mainClass="com.mac.rx.Password" -Dexec.args="<your-password>"
+cp .env.example .env
 ```
 
-Then generate the keystore:
+Then start it:
 
 ```
-mvn compile exec:java -Dexec.mainClass="com.mac.rx.Keys" -Dexec.args="<your-keystore-password>"
+docker compose up
 ```
+
+On start the app hashes `AUTH_USER_PASSWORD` in memory and creates the JWT keystore (`keystore.jceks`) if it is missing or does not open with `KEYSTORE_PASSWORD`. Delete the file to rotate the key. `.env` is gitignored, keep it that way.
+
+Required variables: `MONGO_CONNECTION_STRING`, `AUTH_USER_NAME`, `AUTH_USER_PASSWORD`, `KEYSTORE_PASSWORD`.
+Optional: `MONGO_DB` (vertxd), `HTTP_PORT` (8080), `KEYSTORE_TYPE` (jceks), `KEYSTORE_PATH` (keystore.jceks).
 
 ## Endpoints
 
@@ -48,7 +38,7 @@ docker-compose up
 ## Example requests
 
 ```
-token=$(curl --request POST --data '{"user_name":"<your-username>","user_password":"<your-password>"}' http://localhost:8080/login)
+token=$(curl --request POST --data '{"user_name":"marco","user_password":"change-me"}' http://localhost:8080/login)
 curl --request GET  -H "Authorization: Bearer $token" http://localhost:8080/protected/api/movies
 curl --request GET  -H "Authorization: Bearer $token" http://localhost:8080/protected/api/movies/626b0ab4bcee077d94958c59
 curl --request POST -H "Authorization: Bearer $token"  --data '{"name":"xyz","rate":"7.1"}' http://localhost:8080/protected/api/movies

@@ -1,8 +1,8 @@
 package com.mac.rx.verticle;
 
-import com.mac.rx.Password;
+import com.mac.rx.auth.PasswordHasher;
+import com.mac.rx.config.AppSettings;
 import com.mac.rx.movie.MovieRepository;
-import io.vertx.config.ConfigRetriever;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.auth.jwt.JWTAuth;
@@ -22,12 +22,12 @@ public class Routes {
     private static final String MOVIES_ENDPOINT_WITH_ID = "/protected/api/movies/:id";
     private static final String USER = "user_name";
     private static final String USER_PASSWORD = "user_password";
-    private final ConfigRetriever configRetriever;
+    private final AppSettings settings;
     private final Router router;
     private final JWTAuth authProvider;
 
-    public Routes(Router router, JWTAuth authProvider, ConfigRetriever configRetriever) {
-        this.configRetriever = configRetriever;
+    public Routes(Router router, JWTAuth authProvider, AppSettings settings) {
+        this.settings = settings;
         this.router = router;
         this.authProvider = authProvider;
     }
@@ -61,23 +61,23 @@ public class Routes {
 
     private void routeLogin(Router router, JWTAuth authProvider) {
         router.route("/login").handler(routingContext -> {
-            this.configRetriever.getConfig().onSuccess(configFile -> {
-                if (validateAuth(configFile, routingContext.body().asJsonObject())) {
-                    routingContext.response().end(authProvider.generateToken(tokenGenerator(configFile)));
-                } else {
-                    routingContext.fail(HttpStatus.SC_UNAUTHORIZED);
-                }
-            }).onFailure(_ -> {
-                routingContext.fail(HttpStatus.SC_INTERNAL_SERVER_ERROR);
-            });
+            if (validateAuth(routingContext.body().asJsonObject())) {
+                routingContext.response().end(authProvider.generateToken(tokenGenerator()));
+            } else {
+                routingContext.fail(HttpStatus.SC_UNAUTHORIZED);
+            }
         });
     }
 
-    private JsonObject tokenGenerator(JsonObject configFile) {
-        return new JsonObject().put("sub", configFile.getString(USER));
+    private JsonObject tokenGenerator() {
+        return new JsonObject().put("sub", settings.userName());
     }
 
-    private boolean validateAuth(JsonObject configFile, JsonObject requestBody) {
+    private boolean validateAuth(JsonObject requestBody) {
+        if (requestBody == null) {
+            return false;
+        }
+
         String incomingUser = requestBody.getString(USER);
         String incomingPassword = requestBody.getString(USER_PASSWORD);
 
@@ -86,11 +86,11 @@ public class Routes {
         }
 
         boolean userMatch = MessageDigest.isEqual(
-                configFile.getString(USER).getBytes(),
+                settings.userName().getBytes(),
                 incomingUser.getBytes()
         );
 
-        return userMatch && Password.verify(incomingPassword, configFile.getString(USER_PASSWORD));
+        return userMatch && PasswordHasher.verify(incomingPassword, settings.userPasswordHash());
     }
 
 }

@@ -1,33 +1,29 @@
 package com.mac.rx;
 
 import com.mac.rx.config.AppConfig;
-import com.mac.rx.config.MongoConfig;
 import com.mac.rx.verticle.RestVerticle;
-import io.vertx.config.ConfigRetriever;
 import io.vertx.core.Vertx;
-import io.vertx.core.json.JsonObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class Main {
 
+    private static final Logger log = LoggerFactory.getLogger(Main.class);
+
     public static void main(String[] args) {
         Vertx vertx = Vertx.vertx();
-        ConfigRetriever configRetriever = new AppConfig().getConfigFile(vertx);
 
-        configRetriever.getConfig()
+        AppConfig.load(vertx)
                 .onFailure(err -> {
-                    System.err.println("Failed to load config: " + err.getMessage());
+                    log.error("Failed to load config: {}", err.getMessage());
                     System.exit(1);
                 })
-                .onSuccess(config -> {
-                    System.out.println("Config loaded successfully.");
-                    JsonObject mongoConfig = new MongoConfig(
-                            config.getString("connectionString"),
-                            config.getString("mongoDb")
-                    ).config();
+                .onSuccess(settings -> {
+                    log.info("Config loaded successfully.");
 
-                    vertx.deployVerticle(new RestVerticle(config.getInteger("vertxPort"), mongoConfig, configRetriever))
+                    vertx.deployVerticle(new RestVerticle(settings))
                             .onFailure(err -> {
-                                System.err.println("Failed to deploy verticle: " + err.getMessage());
+                                log.error("Failed to deploy verticle", err);
                                 System.exit(1);
                             });
                 });
