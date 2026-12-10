@@ -4,6 +4,7 @@ import io.vertx.core.json.JsonObject;
 import org.mindrot.jbcrypt.BCrypt;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 public class Password {

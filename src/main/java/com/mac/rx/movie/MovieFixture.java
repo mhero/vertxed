@@ -22,6 +22,6 @@ public class MovieFixture {
             } else {
                 return Future.succeededFuture();
             }
-        }).onSuccess(_ -> next.handle(Future.succeededFuture())).onFailure(err -> fut.fail(err));
+        }).onSuccess(_ -> next.handle(Future.succeededFuture())).onFailure(fut::fail);
     }
 }

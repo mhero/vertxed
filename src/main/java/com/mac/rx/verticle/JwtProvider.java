@@ -15,7 +15,6 @@ public class JwtProvider {
 
     private final Vertx vertx;
     private final ConfigRetriever configRetriever;
-    private KeyStoreOptions keyStoreOptions;
 
     public JwtProvider(Vertx vertx, ConfigRetriever configRetriever) {
         this.vertx = vertx;
@@ -25,12 +24,12 @@ public class JwtProvider {
     public Future<JWTAuth> createJwtProvider() {
         return configRetriever.getConfig()
                 .map(config -> {
-                    this.keyStoreOptions = new KeyStoreOptions()
+                    KeyStoreOptions keyStoreOptions = new KeyStoreOptions()
                             .setType(config.getString(KEYSTORE_TYPE))
                             .setPath(config.getString(KEYSTORE_PATH))
                             .setPassword(config.getString(KEYSTORE_PASSWORD));
 
-                    JWTAuthOptions authConfig = new JWTAuthOptions().setKeyStore(this.keyStoreOptions);
+                    JWTAuthOptions authConfig = new JWTAuthOptions().setKeyStore(keyStoreOptions);
                     return JWTAuth.create(vertx, authConfig);
                 });
     }
