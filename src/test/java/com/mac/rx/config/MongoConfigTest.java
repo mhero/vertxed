@@ -1,7 +1,10 @@
 package com.mac.rx.config;
 
-import io.vertx.core.json.JsonObject;
+import com.mongodb.MongoClientSettings;
+import com.mongodb.ServerAddress;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -10,18 +13,18 @@ class MongoConfigTest {
     @Test
     void testConfig() {
         MongoConfig mongoConfig = new MongoConfig("mongodb://localhost:27017", "testdb");
-        JsonObject config = mongoConfig.config();
+        MongoClientSettings settings = mongoConfig.clientSettings();
 
-        assertEquals("mongodb://localhost:27017", config.getString("connection_string"));
-        assertEquals("testdb", config.getString("db_name"));
+        assertEquals("testdb", mongoConfig.database());
+        assertEquals(List.of(new ServerAddress("localhost", 27017)), settings.getClusterSettings().getHosts());
     }
 
     @Test
     void testConfigWithDifferentValues() {
         MongoConfig mongoConfig = new MongoConfig("mongodb://pe-mongodb:27017", "vertxd");
-        JsonObject config = mongoConfig.config();
+        MongoClientSettings settings = mongoConfig.clientSettings();
 
-        assertEquals("mongodb://pe-mongodb:27017", config.getString("connection_string"));
-        assertEquals("vertxd", config.getString("db_name"));
+        assertEquals("vertxd", mongoConfig.database());
+        assertEquals(List.of(new ServerAddress("pe-mongodb", 27017)), settings.getClusterSettings().getHosts());
     }
 }

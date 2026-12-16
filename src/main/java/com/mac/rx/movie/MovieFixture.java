@@ -1,27 +1,23 @@
 package com.mac.rx.movie;
 
-import io.vertx.core.AsyncResult;
+import com.mac.rx.mongo.Publishers;
+import com.mongodb.reactivestreams.client.MongoCollection;
 import io.vertx.core.Future;
-import io.vertx.core.Handler;
-import io.vertx.core.Promise;
-import io.vertx.core.json.JsonObject;
-import io.vertx.ext.mongo.MongoClient;
+import org.bson.types.ObjectId;
 
-import static com.mac.rx.movie.MovieRepository.COLLECTION;
+import java.util.List;
 
 public class MovieFixture {
 
-    public static void createMovie(MongoClient mongo, Handler<AsyncResult<Void>> next, Promise<Void> fut) {
-        Movie shawshank = new Movie("The Shawshank Redemption", "9.3");
-        Movie godfather = new Movie("The Godfather", "9.2");
+    public static Future<Void> createMovie(MongoCollection<Movie> movies) {
+        Movie shawshank = new Movie(new ObjectId().toHexString(), "The Shawshank Redemption", "9.3");
+        Movie godfather = new Movie(new ObjectId().toHexString(), "The Godfather", "9.2");
 
-        mongo.count(COLLECTION, new JsonObject()).compose(count -> {
-            if (count == 0) {
-                return mongo.insert(COLLECTION, shawshank.toJson())
-                        .compose(_ -> mongo.insert(COLLECTION, godfather.toJson())).mapEmpty(); // Returns Future<Void>
-            } else {
-                return Future.succeededFuture();
+        return Publishers.first(movies.countDocuments()).compose(count -> {
+            if (count == null || count == 0) {
+                return Publishers.first(movies.insertMany(List.of(shawshank, godfather))).mapEmpty();
             }
-        }).onSuccess(_ -> next.handle(Future.succeededFuture())).onFailure(fut::fail);
+            return Future.succeededFuture();
+        });
     }
 }

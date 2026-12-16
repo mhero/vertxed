@@ -2,11 +2,14 @@ package com.mac.rx.verticle;
 
 import com.mac.rx.config.AppSettings;
 import com.mac.rx.config.MongoConfig;
+import com.mac.rx.movie.Movie;
 import com.mac.rx.movie.MovieFixture;
 import com.mac.rx.movie.MovieRepository;
+import com.mongodb.reactivestreams.client.MongoClient;
+import com.mongodb.reactivestreams.client.MongoClients;
+import com.mongodb.reactivestreams.client.MongoCollection;
 import io.vertx.core.*;
 import io.vertx.core.http.HttpServer;
-import io.vertx.ext.mongo.MongoClient;
 import io.vertx.ext.web.Router;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,12 +28,16 @@ public class RestVerticle extends AbstractVerticle {
 
     @Override
     public void start(Promise<Void> promise) {
-        mongo = MongoClient.createShared(vertx,
-                new MongoConfig(settings.mongoConnectionString(), settings.mongoDb()).config());
-        movieRepository = new MovieRepository(mongo);
+        MongoConfig mongoConfig = new MongoConfig(settings.mongoConnectionString(), settings.mongoDb());
+        mongo = MongoClients.create(mongoConfig.clientSettings());
+        MongoCollection<Movie> movies = mongo.getDatabase(mongoConfig.database())
+                .getCollection(MovieRepository.COLLECTION, Movie.class);
+        movieRepository = new MovieRepository(movies);
         log.info("MongoDB client initialized.");
 
-        MovieFixture.createMovie(mongo, _ -> startWebApp(http -> completeStartup(http, promise)), promise);
+        MovieFixture.createMovie(movies)
+                .onSuccess(_ -> startWebApp(http -> completeStartup(http, promise)))
+                .onFailure(promise::fail);
     }
 
     private void startWebApp(Handler<AsyncResult<HttpServer>> next) {

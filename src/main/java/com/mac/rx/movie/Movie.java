@@ -1,7 +1,5 @@
 package com.mac.rx.movie;
 
-import io.vertx.core.json.JsonObject;
-
 public class Movie {
 
     private String id;
@@ -16,12 +14,6 @@ public class Movie {
         this.id = "";
     }
 
-    public Movie(JsonObject json) {
-        this.name = json.getString("name");
-        this.rate = json.getString("rate");
-        this.id = json.getString("_id");
-    }
-
     public Movie() {
         this.id = "";
     }
@@ -30,14 +22,6 @@ public class Movie {
         this.id = id;
         this.name = name;
         this.rate = rate;
-    }
-
-    public JsonObject toJson() {
-        JsonObject json = new JsonObject().put("name", name).put("rate", rate);
-        if (id != null && !id.isEmpty()) {
-            json.put("_id", id);
-        }
-        return json;
     }
 
     public String getName() {
@@ -52,15 +36,15 @@ public class Movie {
         return rate;
     }
 
+    public void setRate(String rate) {
+        this.rate = rate;
+    }
+
     public String getId() {
         return id;
     }
 
     public void setId(String id) {
         this.id = id;
-    }
-
-    public void setOrigin(String rate) {
-        this.rate = rate;
     }
 }

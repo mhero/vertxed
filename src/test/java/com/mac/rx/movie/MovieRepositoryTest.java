@@ -1,14 +1,16 @@
 package com.mac.rx.movie;
 
-import io.vertx.core.Future;
+import com.mongodb.client.result.DeleteResult;
+import com.mongodb.client.result.InsertOneResult;
+import com.mongodb.client.result.UpdateResult;
+import com.mongodb.reactivestreams.client.FindPublisher;
+import com.mongodb.reactivestreams.client.MongoCollection;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.json.JsonObject;
-import io.vertx.ext.mongo.MongoClient;
-import io.vertx.ext.mongo.MongoClientDeleteResult;
-import io.vertx.ext.mongo.MongoClientUpdateResult;
 import io.vertx.ext.web.RequestBody;
 import io.vertx.ext.web.RoutingContext;
+import org.bson.conversions.Bson;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +21,7 @@ import org.mockito.quality.Strictness;
 
 import java.util.List;
 
+import static com.mac.rx.mongo.TestPublishers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -26,7 +29,7 @@ import static org.mockito.Mockito.*;
 class MovieRepositoryTest {
 
     @Mock
-    private MongoClient mongoClient;
+    private MongoCollection<Movie> movies;
     @Mock
     private RoutingContext routingContext;
     @Mock
@@ -40,7 +43,7 @@ class MovieRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        movieRepository = new MovieRepository(mongoClient);
+        movieRepository = new MovieRepository(movies);
         when(routingContext.response()).thenReturn(httpServerResponse);
         when(httpServerResponse.setStatusCode(anyInt())).thenReturn(httpServerResponse);
         when(httpServerResponse.putHeader(any(CharSequence.class), anyString())).thenReturn(httpServerResponse);
@@ -52,7 +55,7 @@ class MovieRepositoryTest {
     void testAddOne() {
         JsonObject movieJson = new JsonObject().put("name", "The Godfather").put("rate", "9.2");
         when(requestBody.asString()).thenReturn(movieJson.encode());
-        when(mongoClient.insert(anyString(), any(JsonObject.class))).thenReturn(Future.succeededFuture("abc123"));
+        when(movies.insertOne(any(Movie.class))).thenReturn(just(List.of(InsertOneResult.unacknowledged())));
 
         movieRepository.addOne(routingContext);
 
@@ -63,7 +66,7 @@ class MovieRepositoryTest {
     void testAddOneFailure() {
         JsonObject movieJson = new JsonObject().put("name", "The Godfather").put("rate", "9.2");
         when(requestBody.asString()).thenReturn(movieJson.encode());
-        when(mongoClient.insert(anyString(), any(JsonObject.class))).thenReturn(Future.failedFuture("DB error"));
+        when(movies.insertOne(any(Movie.class))).thenReturn(error(new RuntimeException("DB error")));
 
         movieRepository.addOne(routingContext);
 
@@ -72,11 +75,12 @@ class MovieRepositoryTest {
 
     @Test
     void testGetAll() {
-        List<JsonObject> results = List.of(
-                new JsonObject().put("_id", "1").put("name", "The Godfather").put("rate", "9.2"),
-                new JsonObject().put("_id", "2").put("name", "The Shawshank Redemption").put("rate", "9.3")
+        List<Movie> results = List.of(
+                new Movie("1", "The Godfather", "9.2"),
+                new Movie("2", "The Shawshank Redemption", "9.3")
         );
-        when(mongoClient.find(anyString(), any(JsonObject.class))).thenReturn(Future.succeededFuture(results));
+        FindPublisher<Movie> found = find(just(results));
+        when(movies.find()).thenReturn(found);
 
         movieRepository.getAll(routingContext);
 
@@ -85,7 +89,8 @@ class MovieRepositoryTest {
 
     @Test
     void testGetAllFailure() {
-        when(mongoClient.find(anyString(), any(JsonObject.class))).thenReturn(Future.failedFuture("DB error"));
+        FindPublisher<Movie> found = find(error(new RuntimeException("DB error")));
+        when(movies.find()).thenReturn(found);
 
         movieRepository.getAll(routingContext);
 
@@ -94,9 +99,10 @@ class MovieRepositoryTest {
 
     @Test
     void testGetOne() {
-        JsonObject result = new JsonObject().put("_id", "abc123").put("name", "The Godfather").put("rate", "9.2");
+        Movie result = new Movie("abc123", "The Godfather", "9.2");
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(mongoClient.findOne(anyString(), any(JsonObject.class), isNull())).thenReturn(Future.succeededFuture(result));
+        FindPublisher<Movie> found = find(just(List.of(result)));
+        when(movies.find(any(Bson.class))).thenReturn(found);
 
         movieRepository.getOne(routingContext);
 
@@ -106,7 +112,8 @@ class MovieRepositoryTest {
     @Test
     void testGetOneNotFound() {
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(mongoClient.findOne(anyString(), any(JsonObject.class), isNull())).thenReturn(Future.succeededFuture(null));
+        FindPublisher<Movie> found = find(empty());
+        when(movies.find(any(Bson.class))).thenReturn(found);
 
         movieRepository.getOne(routingContext);
 
@@ -116,7 +123,8 @@ class MovieRepositoryTest {
     @Test
     void testGetOneFailure() {
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(mongoClient.findOne(anyString(), any(JsonObject.class), isNull())).thenReturn(Future.failedFuture("DB error"));
+        FindPublisher<Movie> found = find(error(new RuntimeException("DB error")));
+        when(movies.find(any(Bson.class))).thenReturn(found);
 
         movieRepository.getOne(routingContext);
 
@@ -137,8 +145,8 @@ class MovieRepositoryTest {
         JsonObject body = new JsonObject().put("name", "The Godfather II").put("rate", "9.0");
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
         when(routingContext.body().asJsonObject()).thenReturn(body);
-        when(mongoClient.updateCollection(anyString(), any(JsonObject.class), any(JsonObject.class)))
-                .thenReturn(Future.succeededFuture(new MongoClientUpdateResult()));
+        when(movies.updateOne(any(Bson.class), any(Bson.class)))
+                .thenReturn(just(List.of(UpdateResult.unacknowledged())));
 
         movieRepository.updateOne(routingContext);
 
@@ -150,8 +158,8 @@ class MovieRepositoryTest {
         JsonObject body = new JsonObject().put("name", "The Godfather II").put("rate", "9.0");
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
         when(routingContext.body().asJsonObject()).thenReturn(body);
-        when(mongoClient.updateCollection(anyString(), any(JsonObject.class), any(JsonObject.class)))
-                .thenReturn(Future.failedFuture("DB error"));
+        when(movies.updateOne(any(Bson.class), any(Bson.class)))
+                .thenReturn(error(new RuntimeException("DB error")));
 
         movieRepository.updateOne(routingContext);
 
@@ -159,10 +167,21 @@ class MovieRepositoryTest {
     }
 
     @Test
+    void testUpdateOneWithoutKnownFields() {
+        when(httpServerRequest.getParam("id")).thenReturn("abc123");
+        when(routingContext.body().asJsonObject()).thenReturn(new JsonObject().put("other", "x"));
+
+        movieRepository.updateOne(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+        verify(movies, never()).updateOne(any(Bson.class), any(Bson.class));
+    }
+
+    @Test
     void testDeleteOne() {
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(mongoClient.removeDocument(anyString(), any(JsonObject.class)))
-                .thenReturn(Future.succeededFuture(new MongoClientDeleteResult()));
+        when(movies.deleteOne(any(Bson.class)))
+                .thenReturn(just(List.of(DeleteResult.unacknowledged())));
 
         movieRepository.deleteOne(routingContext);
 
@@ -172,8 +191,8 @@ class MovieRepositoryTest {
     @Test
     void testDeleteOneFailure() {
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(mongoClient.removeDocument(anyString(), any(JsonObject.class)))
-                .thenReturn(Future.failedFuture("DB error"));
+        when(movies.deleteOne(any(Bson.class)))
+                .thenReturn(error(new RuntimeException("DB error")));
 
         movieRepository.deleteOne(routingContext);
 
