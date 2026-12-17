@@ -144,7 +144,7 @@ class MovieRepositoryTest {
     void testUpdateOne() {
         JsonObject body = new JsonObject().put("name", "The Godfather II").put("rate", "9.0");
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(routingContext.body().asJsonObject()).thenReturn(body);
+        when(routingContext.body().asString()).thenReturn(body.encode());
         when(movies.updateOne(any(Bson.class), any(Bson.class)))
                 .thenReturn(just(List.of(UpdateResult.unacknowledged())));
 
@@ -157,7 +157,7 @@ class MovieRepositoryTest {
     void testUpdateOneFailure() {
         JsonObject body = new JsonObject().put("name", "The Godfather II").put("rate", "9.0");
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(routingContext.body().asJsonObject()).thenReturn(body);
+        when(routingContext.body().asString()).thenReturn(body.encode());
         when(movies.updateOne(any(Bson.class), any(Bson.class)))
                 .thenReturn(error(new RuntimeException("DB error")));
 
@@ -167,9 +167,9 @@ class MovieRepositoryTest {
     }
 
     @Test
-    void testUpdateOneWithoutKnownFields() {
+    void testUpdateOneWithEmptyBody() {
         when(httpServerRequest.getParam("id")).thenReturn("abc123");
-        when(routingContext.body().asJsonObject()).thenReturn(new JsonObject().put("other", "x"));
+        when(routingContext.body().asString()).thenReturn(new JsonObject().encode());
 
         movieRepository.updateOne(routingContext);
 

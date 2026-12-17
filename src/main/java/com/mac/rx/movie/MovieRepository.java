@@ -5,14 +5,12 @@ import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import io.vertx.core.json.Json;
-import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import org.apache.http.HttpStatus;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Optional;
 
 /**
  * @author marco
@@ -62,29 +60,24 @@ public class MovieRepository {
 
     public void updateOne(RoutingContext routingContext) {
         final String id = getId(routingContext);
-        final JsonObject json = routingContext.body().asJsonObject();
+        final String body = routingContext.body().asString();
 
-        if (id == null || json == null) {
+        if (id == null || body == null) {
             response.badRequest(routingContext, "Missing ID or body");
             return;
         }
 
-        Movie movie = new Movie(id, json.getString("name"), json.getString("rate"));
+        final Movie movie = Json.decodeValue(body, Movie.class);
+        movie.setId(id);
 
         // only the fields that were sent are changed, nothing else from the body reaches the database
-        List<Bson> changes = new ArrayList<>();
-        if (json.containsKey("name")) {
-            changes.add(Updates.set("name", movie.getName()));
-        }
-        if (json.containsKey("rate")) {
-            changes.add(Updates.set("rate", movie.getRate()));
-        }
-        if (changes.isEmpty()) {
+        final Optional<Bson> update = movie.toUpdate();
+        if (update.isEmpty()) {
             response.badRequest(routingContext, "Nothing to update");
             return;
         }
 
-        Publishers.first(movies.updateOne(findById(id), Updates.combine(changes))).onSuccess(_ -> {
+        Publishers.first(movies.updateOne(findById(id), update.get())).onSuccess(_ -> {
             response.successful(routingContext, movie);
         }).onFailure(err -> {
             response.failed(routingContext, 500, "Update failed: " + err.getMessage());

@@ -44,4 +44,22 @@ class MovieTest {
         assertEquals("abc123", movie.getId());
         assertEquals("9.2", movie.getRate());
     }
+
+    @Test
+    void testToUpdateWithBothFields() {
+        assertTrue(new Movie("The Godfather", "9.2").toUpdate().isPresent());
+    }
+
+    @Test
+    void testToUpdateWithOneField() {
+        Movie movie = new Movie();
+        movie.setRate("9.2");
+
+        assertTrue(movie.toUpdate().isPresent());
+    }
+
+    @Test
+    void testToUpdateWithNoFields() {
+        assertTrue(new Movie().toUpdate().isEmpty());
+    }
 }
