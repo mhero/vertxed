@@ -3,7 +3,9 @@ package com.mac.rx.verticle;
 import com.mac.rx.config.AppSettings;
 import com.mac.rx.config.MongoConfig;
 import com.mac.rx.movie.Movie;
+import com.mac.rx.movie.MovieExporter;
 import com.mac.rx.movie.MovieFixture;
+import com.mac.rx.movie.MovieImporter;
 import com.mac.rx.movie.MovieRepository;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
@@ -21,6 +23,8 @@ public class RestVerticle extends AbstractVerticle {
     private final AppSettings settings;
     private MongoClient mongo;
     private MovieRepository movieRepository;
+    private MovieExporter movieExporter;
+    private MovieImporter movieImporter;
 
     public RestVerticle(AppSettings settings) {
         this.settings = settings;
@@ -33,9 +37,12 @@ public class RestVerticle extends AbstractVerticle {
         MongoCollection<Movie> movies = mongo.getDatabase(mongoConfig.database())
                 .getCollection(MovieRepository.COLLECTION, Movie.class);
         movieRepository = new MovieRepository(movies);
+        movieExporter = new MovieExporter(movies);
+        movieImporter = new MovieImporter(movies);
         log.info("MongoDB client initialized.");
 
-        MovieFixture.createMovie(movies)
+        MovieFixture.createIndexes(movies)
+                .compose(_ -> MovieFixture.createMovie(movies))
                 .onSuccess(_ -> startWebApp(http -> completeStartup(http, promise)))
                 .onFailure(promise::fail);
     }
@@ -46,7 +53,7 @@ public class RestVerticle extends AbstractVerticle {
         try {
             Routes routes = new Routes(router, new JwtProvider(vertx, settings).createJwtProvider(), settings);
 
-            vertx.createHttpServer().requestHandler(routes.createRoutes(movieRepository))
+            vertx.createHttpServer().requestHandler(routes.createRoutes(movieRepository, movieExporter, movieImporter))
                     .listen(config().getInteger("http.port", settings.httpPort())).onComplete(next);
         } catch (RuntimeException e) {
             next.handle(Future.failedFuture(e));

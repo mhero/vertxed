@@ -14,6 +14,7 @@ import org.bson.conversions.Bson;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -22,6 +23,8 @@ import org.mockito.quality.Strictness;
 import java.util.List;
 
 import static com.mac.rx.mongo.TestPublishers.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -80,7 +83,7 @@ class MovieRepositoryTest {
                 new Movie("2", "The Shawshank Redemption", "9.3")
         );
         FindPublisher<Movie> found = find(just(results));
-        when(movies.find()).thenReturn(found);
+        when(movies.find(any(Bson.class))).thenReturn(found);
 
         movieRepository.getAll(routingContext);
 
@@ -88,9 +91,75 @@ class MovieRepositoryTest {
     }
 
     @Test
+    void testGetAllLastPageHasNoCursor() {
+        List<Movie> results = List.of(new Movie("1", "The Godfather", "9.2"));
+        FindPublisher<Movie> found = find(just(results));
+        when(movies.find(any(Bson.class))).thenReturn(found);
+
+        movieRepository.getAll(routingContext);
+
+        JsonObject page = capturedBody();
+        assertEquals(1, page.getJsonArray("items").size());
+        assertNull(page.getString("nextCursor"));
+    }
+
+    @Test
+    void testGetAllReturnsCursorWhenThereIsMore() {
+        when(httpServerRequest.getParam("limit")).thenReturn("2");
+        // the repository asks for limit + 1 documents, the extra one only signals another page
+        List<Movie> results = List.of(
+                new Movie("1", "A", "1"), new Movie("2", "B", "2"), new Movie("3", "C", "3"));
+        FindPublisher<Movie> found = find(just(results));
+        when(movies.find(any(Bson.class))).thenReturn(found);
+
+        movieRepository.getAll(routingContext);
+
+        JsonObject page = capturedBody();
+        assertEquals(2, page.getJsonArray("items").size());
+        assertEquals("2", page.getString("nextCursor"));
+        verify(found).limit(3);
+    }
+
+    @Test
+    void testGetAllClampsLimit() {
+        when(httpServerRequest.getParam("limit")).thenReturn("100000");
+        FindPublisher<Movie> found = find(empty());
+        when(movies.find(any(Bson.class))).thenReturn(found);
+
+        movieRepository.getAll(routingContext);
+
+        verify(found).limit(MovieRepository.MAX_LIMIT + 1);
+    }
+
+    @Test
+    void testGetAllInvalidLimit() {
+        when(httpServerRequest.getParam("limit")).thenReturn("abc");
+
+        movieRepository.getAll(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+        verify(movies, never()).find(any(Bson.class));
+    }
+
+    @Test
+    void testGetAllZeroLimit() {
+        when(httpServerRequest.getParam("limit")).thenReturn("0");
+
+        movieRepository.getAll(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+    }
+
+    private JsonObject capturedBody() {
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(httpServerResponse).end(body.capture());
+        return new JsonObject(body.getValue());
+    }
+
+    @Test
     void testGetAllFailure() {
         FindPublisher<Movie> found = find(error(new RuntimeException("DB error")));
-        when(movies.find()).thenReturn(found);
+        when(movies.find(any(Bson.class))).thenReturn(found);
 
         movieRepository.getAll(routingContext);
 

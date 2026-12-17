@@ -10,7 +10,6 @@ import org.reactivestreams.Subscription;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 /**
  * Bridges the MongoDB reactive streams driver to Vert.x futures.
@@ -85,23 +84,27 @@ public final class Publishers {
 
             @Override
             public void onError(Throwable error) {
-                run(context, () -> promise.tryFail(error));
+                onContext(context, () -> promise.tryFail(error));
             }
 
             @Override
             public void onComplete() {
-                run(context, () -> promise.tryComplete(collector.result()));
+                onContext(context, () -> promise.tryComplete(collector.result()));
             }
         });
 
         return promise.future();
     }
 
-    private static void run(Context context, Supplier<Boolean> completion) {
+    /**
+     * Runs the task on the given Vert.x context, or right away when there is no context (e.g. in unit tests).
+     * The driver signals on its own threads, so anything touching Vert.x objects should go through here.
+     */
+    public static void onContext(Context context, Runnable task) {
         if (context != null) {
-            context.runOnContext(_ -> completion.get());
+            context.runOnContext(_ -> task.run());
         } else {
-            completion.get();
+            task.run();
         }
     }
 }

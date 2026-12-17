@@ -7,6 +7,7 @@ import org.reactivestreams.Subscription;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -68,6 +69,9 @@ public final class TestPublishers {
             return null;
         }).when(find).subscribe(any());
         when(find.first()).thenReturn(source);
+        when(find.sort(any())).thenReturn(find);
+        when(find.limit(anyInt())).thenReturn(find);
+        when(find.batchSize(anyInt())).thenReturn(find);
         return find;
     }
 }
