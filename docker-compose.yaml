@@ -19,9 +19,12 @@ services:
     environment:
       - MONGO_DATA_DIR=/data/db
       - MONGO_LOG_DIR=/dev/null
+      # login is required, set both in .env
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
     ports:
-      - 12345:27017
-      - 23456:28017
+      # only reachable from this machine (the app talks to it over the compose network)
+      - 127.0.0.1:12345:27017
     command: mongod --logpath=/dev/null # --quiet
 
   app:
@@ -30,14 +33,15 @@ services:
     env_file:
       - .env
     environment:
-      - MONGO_CONNECTION_STRING=mongodb://pe-mongodb:27017
+      - MONGO_CONNECTION_STRING=mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@pe-mongodb:27017/?authSource=admin
     volumes:
       - .:/app
       - ~/.m2:/root/.m2
     expose:
       - 8080
     ports:
-      - 8080:8080
+      # plain HTTP with a login, so not published to the network, go through nginx for that
+      - 127.0.0.1:8080:8080
     command:
       - bash
       - -c

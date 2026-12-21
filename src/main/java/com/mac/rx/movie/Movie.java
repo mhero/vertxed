@@ -11,6 +11,8 @@ public class Movie {
 
     private static final String NAME = "name";
     private static final String RATE = "rate";
+    static final int MAX_NAME_LENGTH = 200;
+    static final int MAX_RATE_LENGTH = 20;
 
     private String id;
 
@@ -70,5 +72,19 @@ public class Movie {
             changes.add(Updates.set(RATE, rate));
         }
         return changes.isEmpty() ? Optional.empty() : Optional.of(Updates.combine(changes));
+    }
+
+    /**
+     * What is wrong with the fields that are set, empty if they are fine. Requests are
+     * capped at 1 MB, this stops one movie from using all of it.
+     */
+    public Optional<String> validationError() {
+        if (name != null && name.length() > MAX_NAME_LENGTH) {
+            return Optional.of("name is longer than " + MAX_NAME_LENGTH + " characters");
+        }
+        if (rate != null && rate.length() > MAX_RATE_LENGTH) {
+            return Optional.of("rate is longer than " + MAX_RATE_LENGTH + " characters");
+        }
+        return Optional.empty();
     }
 }

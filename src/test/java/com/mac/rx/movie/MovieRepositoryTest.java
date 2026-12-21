@@ -24,7 +24,9 @@ import java.util.List;
 
 import static com.mac.rx.mongo.TestPublishers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +65,73 @@ class MovieRepositoryTest {
         movieRepository.addOne(routingContext);
 
         verify(httpServerResponse).setStatusCode(200);
+    }
+
+    @Test
+    void testAddOneIgnoresTheIdFromTheClient() {
+        JsonObject movieJson = new JsonObject().put("id", "chosen-by-client").put("name", "The Godfather").put("rate", "9.2");
+        when(requestBody.asString()).thenReturn(movieJson.encode());
+        when(movies.insertOne(any(Movie.class))).thenReturn(just(List.of(InsertOneResult.unacknowledged())));
+
+        movieRepository.addOne(routingContext);
+
+        ArgumentCaptor<Movie> inserted = ArgumentCaptor.forClass(Movie.class);
+        verify(movies).insertOne(inserted.capture());
+        assertTrue(inserted.getValue().getId().matches("[0-9a-f]{24}"));
+    }
+
+    @Test
+    void testAddOneInvalidJson() {
+        when(requestBody.asString()).thenReturn("{not json");
+
+        movieRepository.addOne(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+        verify(movies, never()).insertOne(any(Movie.class));
+    }
+
+    @Test
+    void testAddOneWithoutName() {
+        when(requestBody.asString()).thenReturn(new JsonObject().put("rate", "9.2").encode());
+
+        movieRepository.addOne(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+        verify(movies, never()).insertOne(any(Movie.class));
+    }
+
+    @Test
+    void testAddOneWithTooLongName() {
+        when(requestBody.asString()).thenReturn(new JsonObject().put("name", "x".repeat(10_000)).encode());
+
+        movieRepository.addOne(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+        verify(movies, never()).insertOne(any(Movie.class));
+    }
+
+    @Test
+    void testUpdateOneInvalidJson() {
+        when(httpServerRequest.getParam("id")).thenReturn("abc123");
+        when(requestBody.asString()).thenReturn("{not json");
+
+        movieRepository.updateOne(routingContext);
+
+        verify(httpServerResponse).setStatusCode(400);
+    }
+
+    @Test
+    void testServerErrorsDoNotLeakDriverDetails() {
+        when(requestBody.asString()).thenReturn(new JsonObject().put("name", "The Godfather").encode());
+        when(movies.insertOne(any(Movie.class)))
+                .thenReturn(error(new RuntimeException("connect to mongodb://root:secret@pe-mongodb failed")));
+
+        movieRepository.addOne(routingContext);
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(httpServerResponse).end(body.capture());
+        assertFalse(body.getValue().contains("secret"));
+        assertFalse(body.getValue().contains("pe-mongodb"));
     }
 
     @Test

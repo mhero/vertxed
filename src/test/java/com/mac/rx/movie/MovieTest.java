@@ -62,4 +62,24 @@ class MovieTest {
     void testToUpdateWithNoFields() {
         assertTrue(new Movie().toUpdate().isEmpty());
     }
+
+    @Test
+    void testValidationAcceptsNormalValues() {
+        assertTrue(new Movie("The Godfather", "9.2").validationError().isEmpty());
+        assertTrue(new Movie().validationError().isEmpty());
+    }
+
+    @Test
+    void testValidationRejectsLongName() {
+        Movie movie = new Movie("x".repeat(Movie.MAX_NAME_LENGTH + 1), "9.2");
+
+        assertTrue(movie.validationError().isPresent());
+    }
+
+    @Test
+    void testValidationRejectsLongRate() {
+        Movie movie = new Movie("The Godfather", "9".repeat(Movie.MAX_RATE_LENGTH + 1));
+
+        assertTrue(movie.validationError().isPresent());
+    }
 }

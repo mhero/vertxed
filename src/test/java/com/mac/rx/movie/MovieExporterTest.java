@@ -18,6 +18,7 @@ import java.util.List;
 
 import static com.mac.rx.mongo.TestPublishers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -93,5 +94,43 @@ class MovieExporterTest {
 
         verify(httpServerResponse).reset();
         verify(httpServerResponse, never()).setStatusCode(500);
+    }
+
+    @Test
+    void testTooManyConcurrentExports() {
+        // never completes, so it keeps its slot
+        FindPublisher<Movie> found = find(subscriber -> { });
+        when(movies.find()).thenReturn(found);
+        MovieExporter limited = new MovieExporter(movies, 1);
+
+        limited.handle(routingContext);
+        limited.handle(routingContext);
+
+        verify(httpServerResponse).setStatusCode(429);
+    }
+
+    @Test
+    void testSlotIsFreedWhenTheExportEnds() {
+        FindPublisher<Movie> found = find(empty());
+        when(movies.find()).thenReturn(found);
+        MovieExporter limited = new MovieExporter(movies, 1);
+
+        limited.handle(routingContext);
+        limited.handle(routingContext);
+
+        verify(httpServerResponse, never()).setStatusCode(429);
+        verify(httpServerResponse, times(2)).end();
+    }
+
+    @Test
+    void testFailureDoesNotLeakDriverDetails() {
+        FindPublisher<Movie> found = find(error(new RuntimeException("connect to mongodb://root:secret@pe-mongodb failed")));
+        when(movies.find()).thenReturn(found);
+
+        movieExporter.handle(routingContext);
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(httpServerResponse).end(body.capture());
+        assertFalse(body.getValue().contains("secret"));
     }
 }

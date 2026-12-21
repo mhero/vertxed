@@ -5,6 +5,7 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,5 +67,31 @@ class AppSettingsTest {
                 () -> AppSettings.from(validEnv().put("HTTP_PORT", "abc")));
 
         assertTrue(e.getMessage().contains("HTTP_PORT"));
+    }
+
+    @Test
+    void corsIsOffByDefault() {
+        assertTrue(AppSettings.from(validEnv()).corsAllowedOrigins().isEmpty());
+    }
+
+    @Test
+    void readsCorsOrigins() {
+        AppSettings settings = AppSettings.from(validEnv()
+                .put("CORS_ALLOWED_ORIGINS", "https://a.example, https://b.example ,"));
+
+        assertEquals(java.util.List.of("https://a.example", "https://b.example"), settings.corsAllowedOrigins());
+    }
+
+    @Test
+    void toStringKeepsSecretsOut() {
+        AppSettings settings = AppSettings.from(validEnv()
+                .put("MONGO_CONNECTION_STRING", "mongodb://root:topsecret@host:27017")
+                .put("KEYSTORE_PASSWORD", "keystoresecret"));
+
+        String text = settings.toString();
+
+        assertFalse(text.contains("topsecret"));
+        assertFalse(text.contains("keystoresecret"));
+        assertFalse(text.contains(settings.userPasswordHash()));
     }
 }

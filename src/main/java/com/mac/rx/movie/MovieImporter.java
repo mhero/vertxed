@@ -19,6 +19,9 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
  * Imports movies from an NDJSON body (one JSON movie per line) while the body is still arriving.
@@ -35,26 +38,43 @@ public class MovieImporter {
     static final int BATCH_SIZE = 1_000;
     static final int MAX_LINE_BYTES = 64 * 1024;
     static final long MAX_BODY_BYTES = 256L * 1024 * 1024;
+    static final int MAX_CONCURRENT_IMPORTS = 2;
+    private static final Pattern OBJECT_ID = Pattern.compile("[0-9a-f]{24}");
     private static final int MAX_REPORTED_ERRORS = 10;
 
     private final MongoCollection<Movie> movies;
     private final int batchSize;
     private final int maxLineBytes;
     private final long maxBodyBytes;
+    private final Semaphore slots;
 
     public MovieImporter(MongoCollection<Movie> movies) {
         this(movies, BATCH_SIZE, MAX_LINE_BYTES, MAX_BODY_BYTES);
     }
 
     MovieImporter(MongoCollection<Movie> movies, int batchSize, int maxLineBytes, long maxBodyBytes) {
+        this(movies, batchSize, maxLineBytes, maxBodyBytes, MAX_CONCURRENT_IMPORTS);
+    }
+
+    MovieImporter(MongoCollection<Movie> movies, int batchSize, int maxLineBytes, long maxBodyBytes,
+                  int maxConcurrent) {
         this.movies = movies;
         this.batchSize = batchSize;
         this.maxLineBytes = maxLineBytes;
         this.maxBodyBytes = maxBodyBytes;
+        this.slots = new Semaphore(maxConcurrent);
     }
 
     public void handle(RoutingContext routingContext) {
-        new Session(routingContext).start();
+        // every import holds a socket and database writes for as long as the upload lasts
+        if (!slots.tryAcquire()) {
+            routingContext.response().setStatusCode(429)
+                    .putHeader(HttpHeaders.CONTENT_TYPE, "application/json; charset=utf-8")
+                    .putHeader(HttpHeaders.CONNECTION, HttpHeaders.CLOSE)
+                    .end(new JsonObject().put("error", "Too many imports running, try again shortly").encode());
+            return;
+        }
+        new Session(routingContext, slots).start();
     }
 
     /**
@@ -75,13 +95,27 @@ public class MovieImporter {
         private boolean flushing;
         private boolean ended;
         private boolean done;
+        private final Semaphore slots;
+        private final AtomicBoolean released = new AtomicBoolean();
 
-        Session(RoutingContext routingContext) {
+        Session(RoutingContext routingContext, Semaphore slots) {
             this.request = routingContext.request();
             this.httpResponse = routingContext.response();
+            this.slots = slots;
+        }
+
+        private void release() {
+            if (released.compareAndSet(false, true)) {
+                slots.release();
+            }
         }
 
         void start() {
+            // the client went away: stop working and give the slot back
+            httpResponse.closeHandler(_ -> {
+                done = true;
+                release();
+            });
             request.handler(this::onChunk);
             request.endHandler(_ -> onEnd());
             request.exceptionHandler(err -> fail(400, "Upload interrupted: " + err.getMessage()));
@@ -127,8 +161,15 @@ public class MovieImporter {
                     reject("line " + lineNumber + ": name is required");
                     return;
                 }
+                if (movie.validationError().isPresent()) {
+                    reject("line " + lineNumber + ": " + movie.validationError().get());
+                    return;
+                }
                 if (movie.getId() == null || movie.getId().isEmpty()) {
                     movie.setId(new ObjectId().toHexString());
+                } else if (!OBJECT_ID.matcher(movie.getId()).matches()) {
+                    reject("line " + lineNumber + ": id must be 24 hex characters");
+                    return;
                 }
                 batch.add(movie);
             } catch (RuntimeException e) {
@@ -159,7 +200,7 @@ public class MovieImporter {
                 afterFlush();
             }).onFailure(err -> {
                 log.error("Import batch failed", err);
-                fail(500, "Import failed after " + imported + " movies: " + err.getMessage());
+                fail(500, "Import stopped by a database error, movies from earlier batches were already saved");
             });
         }
 
@@ -198,6 +239,7 @@ public class MovieImporter {
 
         private void respond() {
             done = true;
+            release();
             httpResponse.setStatusCode(200)
                     .putHeader(HttpHeaders.CONTENT_TYPE, "application/json; charset=utf-8")
                     .end(summary().encode());
@@ -208,6 +250,7 @@ public class MovieImporter {
                 return;
             }
             done = true;
+            release();
             // the rest of the body is not going to be read, so do not reuse the connection
             httpResponse.setStatusCode(status)
                     .putHeader(HttpHeaders.CONTENT_TYPE, "application/json; charset=utf-8")

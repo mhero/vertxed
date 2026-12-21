@@ -7,11 +7,9 @@ public class Headers {
     static final Set<String> allowedHeaders = new HashSet<>();
 
     static {
-        allowedHeaders.add("x-requested-with");
-        allowedHeaders.add("Access-Control-allowed-Origin");
-        allowedHeaders.add("origin");
+        allowedHeaders.add("Authorization");
         allowedHeaders.add("Content-Type");
-        allowedHeaders.add("accept");
+        allowedHeaders.add("Accept");
     }
 
 }

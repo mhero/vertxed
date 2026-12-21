@@ -167,4 +167,63 @@ class MovieImporterTest {
 
         verify(httpServerResponse).setStatusCode(413);
     }
+
+    @Test
+    void testRejectsIdsThatAreNotObjectIds() {
+        start(new MovieImporter(movies));
+
+        feed("{\"id\":\"not-an-id\",\"name\":\"A\"}\n{\"id\":\"5ca4f682358fa940d6ddcb3a\",\"name\":\"B\"}\n");
+        finish();
+
+        JsonObject summary = summary();
+        assertEquals(1, summary.getLong("imported"));
+        assertEquals(1, summary.getLong("rejected"));
+    }
+
+    @Test
+    void testRejectsTooLongName() {
+        start(new MovieImporter(movies));
+
+        feed(new JsonObject().put("name", "x".repeat(Movie.MAX_NAME_LENGTH + 1)).encode() + "\n");
+        finish();
+
+        assertEquals(1, summary().getLong("rejected"));
+    }
+
+    @Test
+    void testDatabaseFailureDoesNotLeakDriverDetails() {
+        when(movies.insertMany(anyList(), any(InsertManyOptions.class)))
+                .thenReturn(error(new RuntimeException("connect to mongodb://root:secret@pe-mongodb failed")));
+        start(new MovieImporter(movies, 1, 1024, 1024 * 1024));
+
+        feed("{\"name\":\"A\"}\n");
+
+        String body = summary().toString();
+        assertFalse(body.contains("secret"));
+        assertFalse(body.contains("pe-mongodb"));
+    }
+
+    @Test
+    void testTooManyConcurrentImports() {
+        MovieImporter importer = new MovieImporter(movies, 10, 1024, 1024 * 1024, 1);
+
+        importer.handle(routingContext);
+        importer.handle(routingContext);
+
+        verify(httpServerResponse).setStatusCode(429);
+        verify(request, times(1)).handler(any());
+    }
+
+    @Test
+    void testSlotIsFreedWhenTheImportEnds() {
+        MovieImporter importer = new MovieImporter(movies, 10, 1024, 1024 * 1024, 1);
+        start(importer);
+        feed("{\"name\":\"A\"}\n");
+        finish();
+
+        importer.handle(routingContext);
+
+        verify(httpServerResponse, never()).setStatusCode(429);
+        verify(request, times(2)).handler(any());
+    }
 }

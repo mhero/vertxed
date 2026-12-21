@@ -11,6 +11,7 @@ import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import io.vertx.core.*;
+import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.HttpServer;
 import io.vertx.ext.web.Router;
 import org.slf4j.Logger;
@@ -22,6 +23,9 @@ public class RestVerticle extends AbstractVerticle {
 
     private final AppSettings settings;
     private MongoClient mongo;
+    // connections that send or receive nothing for this long are closed (slow clients cannot hold sockets forever)
+    private static final int IDLE_TIMEOUT_SECONDS = 60;
+
     private MovieRepository movieRepository;
     private MovieExporter movieExporter;
     private MovieImporter movieImporter;
@@ -53,7 +57,7 @@ public class RestVerticle extends AbstractVerticle {
         try {
             Routes routes = new Routes(router, new JwtProvider(vertx, settings).createJwtProvider(), settings);
 
-            vertx.createHttpServer().requestHandler(routes.createRoutes(movieRepository, movieExporter, movieImporter))
+            vertx.createHttpServer(new HttpServerOptions().setIdleTimeout(IDLE_TIMEOUT_SECONDS)).requestHandler(routes.createRoutes(movieRepository, movieExporter, movieImporter))
                     .listen(config().getInteger("http.port", settings.httpPort())).onComplete(next);
         } catch (RuntimeException e) {
             next.handle(Future.failedFuture(e));

@@ -12,6 +12,8 @@ import org.apache.http.HttpStatus;
 import org.bson.BsonDocument;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +24,8 @@ import java.util.regex.Pattern;
  * @author marco
  */
 public class MovieRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(MovieRepository.class);
 
     public static final String COLLECTION = "movies";
     static final int DEFAULT_LIMIT = 50;
@@ -35,16 +39,24 @@ public class MovieRepository {
     }
 
     public void addOne(RoutingContext routingContext) {
-        final Movie movie = Json.decodeValue(routingContext.body().asString(), Movie.class);
-        if (movie.getId() == null || movie.getId().isEmpty()) {
-            // ids stay hex strings, same as before, so existing documents keep working
-            movie.setId(new ObjectId().toHexString());
+        final Movie movie = decode(routingContext);
+        if (movie == null) {
+            return;
         }
+        if (movie.getName() == null || movie.getName().isBlank()) {
+            response.badRequest(routingContext, "name is required");
+            return;
+        }
+        if (reject(routingContext, movie)) {
+            return;
+        }
+        // ids are always generated here, a client cannot pick its own
+        movie.setId(new ObjectId().toHexString());
 
         Publishers.first(movies.insertOne(movie)).onSuccess(_ -> {
             response.successful(routingContext, movie);
         }).onFailure(err -> {
-            response.failed(routingContext, 500, "Failed to insert movie: " + err.getMessage());
+            serverError(routingContext, "Failed to insert movie", err);
         });
     }
 
@@ -62,20 +74,21 @@ public class MovieRepository {
             }
             response.successful(routingContext, movie);
         }).onFailure(err -> {
-            response.failed(routingContext, 500, "Database error: " + err.getMessage());
+            serverError(routingContext, "Database error", err);
         });
     }
 
     public void updateOne(RoutingContext routingContext) {
         final String id = getId(routingContext);
-        final String body = routingContext.body().asString();
-
-        if (id == null || body == null) {
+        if (id == null || routingContext.body().asString() == null) {
             response.badRequest(routingContext, "Missing ID or body");
             return;
         }
 
-        final Movie movie = Json.decodeValue(body, Movie.class);
+        final Movie movie = decode(routingContext);
+        if (movie == null || reject(routingContext, movie)) {
+            return;
+        }
         movie.setId(id);
 
         // only the fields that were sent are changed, nothing else from the body reaches the database
@@ -88,7 +101,7 @@ public class MovieRepository {
         Publishers.first(movies.updateOne(findById(id), update.get())).onSuccess(_ -> {
             response.successful(routingContext, movie);
         }).onFailure(err -> {
-            response.failed(routingContext, 500, "Update failed: " + err.getMessage());
+            serverError(routingContext, "Update failed", err);
         });
     }
 
@@ -102,7 +115,7 @@ public class MovieRepository {
         Publishers.first(movies.deleteOne(findById(id))).onSuccess(_ -> {
             routingContext.response().setStatusCode(HttpStatus.SC_NO_CONTENT).end();
         }).onFailure(err -> {
-            response.failed(routingContext, 500, "Delete failed: " + err.getMessage());
+            serverError(routingContext, "Delete failed", err);
         });
     }
 
@@ -135,7 +148,7 @@ public class MovieRepository {
         Publishers.all(movies.find(filter).sort(Sorts.ascending("_id")).limit(limit + 1)).onSuccess(found -> {
             response.successful(routingContext, toPage(found, limit));
         }).onFailure(err -> {
-            response.failed(routingContext, 500, "Failed to retrieve movies: " + err.getMessage());
+            serverError(routingContext, "Failed to retrieve movies", err);
         });
     }
 
@@ -156,6 +169,36 @@ public class MovieRepository {
             throw new IllegalArgumentException("limit must be positive");
         }
         return Math.min(limit, MAX_LIMIT);
+    }
+
+    /**
+     * The body as a Movie, or null after answering 400 when it is not valid JSON.
+     */
+    private Movie decode(RoutingContext routingContext) {
+        try {
+            return Json.decodeValue(routingContext.body().asString(), Movie.class);
+        } catch (RuntimeException e) {
+            response.badRequest(routingContext, "Invalid JSON");
+            return null;
+        }
+    }
+
+    /**
+     * True after answering 400 if the movie has invalid fields.
+     */
+    private boolean reject(RoutingContext routingContext, Movie movie) {
+        Optional<String> problem = movie.validationError();
+        problem.ifPresent(message -> response.badRequest(routingContext, message));
+        return problem.isPresent();
+    }
+
+    /**
+     * Details go to the log, the client only gets a generic message (driver errors can contain
+     * host names, collection names and other internals).
+     */
+    private void serverError(RoutingContext routingContext, String what, Throwable err) {
+        log.error(what, err);
+        response.failed(routingContext, 500, what);
     }
 
     private Bson findById(String id) {
